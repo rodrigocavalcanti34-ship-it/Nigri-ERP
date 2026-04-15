@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NIGRI · Gestão de Tarefas (Real-time)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  
+  <style>
+    :root {
+      --navy: #002060;
+      --navy-light: #003399;
+      --accent: #3b82f6;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+      --urgent: #ef4444;
+    }
+    body { font-family: 'Inter', sans-serif; background-color: var(--bg); color: var(--text-main); }
+    .sidebar { background-color: var(--navy); width: 260px; transition: all 0.3s; }
+    .sidebar-item { color: #cbd5e1; transition: all 0.2s; border-radius: 8px; margin: 4px 12px; padding: 10px 16px; cursor: pointer; display: flex; align-items: center; gap: 12px; font-size: 14px; }
+    .sidebar-item:hover, .sidebar-item.active { background-color: rgba(255, 255, 255, 0.1); color: white; }
+    .sidebar-item.active { background-color: var(--accent); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .btn-primary { background-color: var(--accent); color: white; padding: 8px 16px; border-radius: 8px; font-weight: 500; transition: filter 0.2s; }
+    .btn-primary:hover { filter: brightness(1.1); }
+    .modal-overlay { background-color: rgba(0, 0, 0, 0.5); backdrop-filter: blur(4px); }
+    .urgent-task { border-left: 4px solid var(--urgent); }
+    .status-badge { padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+    
+    /* Chrome-like scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    #login-screen { background: linear-gradient(135deg, var(--navy) 0%, #001030 100%); }
+    .login-card { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+  </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col">
+
+  <!-- LOGIN SCREEN -->
+  <div id="login-screen" class="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+    <div class="login-card w-full max-w-md p-8 rounded-2xl shadow-2xl text-white">
+      <div class="text-center mb-8">
+        <h1 class="text-3xl font-bold tracking-wider mb-2">NIGRI</h1>
+        <p class="text-blue-300 text-sm uppercase tracking-widest">Gestão de Tarefas</p>
+      </div>
+      
+      <div id="auth-container">
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-blue-200 uppercase mb-1">E-mail</label>
+            <input type="email" id="login-email" class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 outline-none focus:border-blue-400 transition-colors" placeholder="seu@email.com">
+          </div>
+          <div id="password-field" class="hidden">
+            <label class="block text-xs font-semibold text-blue-200 uppercase mb-1">Senha</label>
+            <input type="password" id="login-password" class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 outline-none focus:border-blue-400 transition-colors" placeholder="••••••••">
+          </div>
+          <button id="btn-auth" onclick="handleAuth()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg shadow-lg transition-all transform active:scale-95">
+            Continuar
+          </button>
+          <p id="auth-error" class="text-red-400 text-sm text-center hidden"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- APP CONTENT -->
+  <div id="app" class="hidden h-full flex overflow-hidden">
+    <!-- SIDEBAR -->
+    <aside class="sidebar h-full flex flex-col text-white flex-shrink-0">
+      <div class="p-6 flex items-center gap-3 border-b border-white/10">
+        <div class="w-10 h-10 bg-blue-500 rounded-xl flex items-center justify-center font-bold text-xl">N</div>
+        <div>
+          <h2 class="font-bold tracking-tight">NIGRI</h2>
+          <p class="text-[10px] text-blue-300 uppercase tracking-widest">Task Manager</p>
+        </div>
+      </div>
+
+      <nav class="mt-6 flex-1 overflow-y-auto">
+        <div class="px-6 mb-2 text-[10px] font-bold text-white/30 uppercase tracking-widest">Painel</div>
+        <div class="sidebar-item active" onclick="showView('meu-dia')">
+          <i class="fa-solid fa-sun w-5"></i> <span>Meu Dia</span>
+          <span id="badge-meu-dia" class="ml-auto bg-purple-500 text-[10px] px-2 py-0.5 rounded-full hidden">0</span>
+        </div>
+        <div class="sidebar-item" onclick="showView('visao-geral')">
+          <i class="fa-solid fa-table-list w-5"></i> <span>Visão Geral</span>
+        </div>
+        <div class="sidebar-item" onclick="showView('dashboard')">
+          <i class="fa-solid fa-chart-pie w-5"></i> <span>Dashboard</span>
+        </div>
+
+        <div class="px-6 mt-6 mb-2 text-[10px] font-bold text-white/30 uppercase tracking-widest">Gestão</div>
+        <div class="sidebar-item" onclick="showView('cad-tarefas')">
+          <i class="fa-solid fa-list-check w-5"></i> <span>Tarefas</span>
+        </div>
+        <div class="sidebar-item" onclick="showView('cad-usuarios')">
+          <i class="fa-solid fa-users w-5"></i> <span>Usuários</span>
+        </div>
+        <div class="sidebar-item" onclick="showView('cad-empresas')">
+          <i class="fa-solid fa-building w-5"></i> <span>Empresas</span>
+        </div>
+        <div class="sidebar-item" onclick="showView('cad-categorias')">
+          <i class="fa-solid fa-tags w-5"></i> <span>Categorias</span>
+        </div>
+
+        <div id="master-menu" class="hidden">
+          <div class="px-6 mt-6 mb-2 text-[10px] font-bold text-white/30 uppercase tracking-widest">Admin</div>
+          <div class="sidebar-item" onclick="showView('configuracoes')">
+            <i class="fa-solid fa-gear w-5"></i> <span>Configurações</span>
+          </div>
+        </div>
+      </nav>
+
+      <div class="p-4 border-t border-white/10">
+        <div class="flex items-center gap-3 mb-4 p-2">
+          <div id="user-avatar" class="w-10 h-10 bg-gradient-to-br from-blue-400 to-indigo-600 rounded-lg flex items-center justify-center font-bold text-sm">?</div>
+          <div class="overflow-hidden">
+            <p id="user-name" class="font-semibold text-sm truncate">Carregando...</p>
+            <p id="user-role" class="text-[10px] text-white/40 uppercase">Aguardando</p>
+          </div>
+        </div>
+        <button onclick="logout()" class="w-full flex items-center justify-center gap-2 py-2 text-sm text-red-300 hover:text-red-200 hover:bg-red-500/10 rounded-lg transition-colors">
+          <i class="fa-solid fa-right-from-bracket"></i> Sair do Sistema
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 flex flex-col min-w-0 bg-slate-50">
+      <!-- HEADER -->
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center px-8 justify-between">
+        <div class="flex items-center gap-3">
+          <i id="view-icon" class="fa-solid fa-sun text-slate-400 text-xl"></i>
+          <div>
+            <h1 id="view-title" class="font-bold text-slate-800 leading-tight">Meu Dia</h1>
+            <p id="view-subtitle" class="text-xs text-slate-500">Tarefas prioritárias para hoje</p>
+          </div>
+        </div>
+        <div id="top-filters" class="hidden flex items-center gap-4">
+          <!-- Filtros dinâmicos aqui -->
+        </div>
+      </header>
+
+      <!-- CONTENT AREA -->
+      <div id="content-area" class="flex-1 overflow-y-auto p-8">
+        <!-- Views serão injetadas aqui -->
+        <div id="view-container"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL NOVA TAREFA -->
+  <div id="modal-task" class="fixed inset-0 z-[5000] hidden flex items-center justify-center p-4 modal-overlay">
+    <div class="bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+        <h3 id="modal-task-title" class="text-xl font-bold text-slate-800">Nova Tarefa</h3>
+        <button onclick="closeModal('modal-task')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-times"></i></button>
+      </div>
+      <div class="p-6 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="md:col-span-2">
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Descrição da Tarefa</label>
+            <input type="text" id="task-desc" class="w-full border border-slate-200 rounded-lg px-4 py-2 outline-none focus:border-blue-500" placeholder="O que precisa ser feito?">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Empresa</label>
+            <select id="task-company" onchange="updateCategoriesByCompany()" class="w-full border border-slate-200 rounded-lg px-4 py-2 outline-none focus:border-blue-500">
+              <option value="">Selecione...</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Categoria</label>
+            <select id="task-category" class="w-full border border-slate-200 rounded-lg px-4 py-2 outline-none focus:border-blue-500">
+              <option value="">Selecione a Empresa primeiro...</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Responsável</label>
+            <select id="task-resp" class="w-full border border-slate-200 rounded-lg px-4 py-2 outline-none focus:border-blue-500">
+              <option value="">Selecione...</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Prazo</label>
+            <input type="date" id="task-deadline" class="w-full border border-slate-200 rounded-lg px-4 py-2 outline-none focus:border-blue-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Prioridade</label>
+            <select id="task-priority" class="w-full border border-slate-200 rounded-lg px-4 py-2 outline-none focus:border-blue-500">
+              <option value="Baixa">Baixa</option>
+              <option value="Média" selected>Média</option>
+              <option value="Alta">Alta</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Periodicidade</label>
+            <select id="task-period" class="w-full border border-slate-200 rounded-lg px-4 py-2 outline-none focus:border-blue-500">
+              <option value="Única" selected>Única</option>
+              <option value="Diária">Diária</option>
+              <option value="Semanal">Semanal</option>
+              <option value="Mensal">Mensal</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex items-center gap-6 p-4 bg-slate-50 rounded-xl">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="task-urgent" class="w-4 h-4 rounded text-red-500">
+            <span class="text-sm font-semibold text-red-600">Marcar como Urgente</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="task-myday" class="w-4 h-4 rounded text-purple-500">
+            <span class="text-sm font-semibold text-purple-600">Adicionar ao Meu Dia</span>
+          </label>
+        </div>
+      </div>
+      <div class="p-6 border-t border-slate-100 flex justify-end gap-3">
+        <button onclick="closeModal('modal-task')" class="px-6 py-2 text-slate-500 font-medium hover:bg-slate-50 rounded-lg">Cancelar</button>
+        <button id="btn-save-task" onclick="saveTask()" class="btn-primary px-8">Salvar Tarefa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTIFICATION TOAST -->
+  <div id="toast" class="fixed bottom-8 right-8 transform translate-y-20 opacity-0 transition-all duration-300 z-[10000] flex items-center gap-3 px-6 py-3 rounded-xl shadow-2xl text-white font-medium">
+    <i id="toast-icon" class="fa-solid"></i>
+    <span id="toast-msg"></span>
+  </div>
+
+  <!-- FIREBASE SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    // CONFIGURAÇÃO DO FIREBASE (INTEGRADO COM SUCESSO)
+    const firebaseConfig = {
+      apiKey: "AIzaSyBCLngKvietwF51y6YV_Ml6hQVU8mYAeCo",
+      authDomain: "nigri-erp.firebaseapp.com",
+      projectId: "nigri-erp",
+      storageBucket: "nigri-erp.firebasestorage.app",
+      messagingSenderId: "571117980701",
+      appId: "1:571117980701:web:23042819d915b09de3caf4"
+    };
+
+    // Inicializar Firebase
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // Estado Global
+    window.currentUser = null;
+    window.userData = null;
+    window.collections = {
+      tasks: collection(db, "tasks"),
+      users: collection(db, "users"),
+      companies: collection(db, "companies"),
+      categories: collection(db, "categories")
+    };
+    window.currentEditingId = null;
+
+    // Utilitários de Modal
+    window.openModal = (id) => document.getElementById(id).classList.remove('hidden');
+    window.closeModal = (id) => {
+      document.getElementById(id).classList.add('hidden');
+      window.currentEditingId = null;
+    };
+
+    // ─── AUTENTICAÇÃO ───
+    window.handleAuth = async () => {
+      const email = document.getElementById('login-email').value;
+      const passField = document.getElementById('password-field');
+      const btn = document.getElementById('btn-auth');
+      const errorEl = document.getElementById('auth-error');
+
+      if (passField.classList.contains('hidden')) {
+        // Passo 1: Verificar se o e-mail está cadastrado no Firestore
+        try {
+          btn.disabled = true;
+          btn.innerText = "Verificando...";
+          
+          const q = query(window.collections.users, where("email", "==", email));
+          const snap = await getDoc(doc(db, "users", email.toLowerCase())); // Usando email como ID ou busca por query
+          
+          // Como não temos acesso fácil a busca por query sem indexar, vamos tentar buscar o doc direto se o ID for o email
+          // Ou melhor, vamos apenas permitir que o Firebase Auth tente o login e as regras de segurança do Firestore barram o resto.
+          // Mas o requisito pede validação prévia. Vamos simular a busca:
+          const userRef = doc(db, "allowed_users", email.toLowerCase());
+          const userDoc = await getDoc(userRef);
+
+          if (!userDoc.exists() && email !== 'rodrigo@nigri.com') {
+            throw new Error("E-mail não autorizado no sistema.");
+          }
+
+          passField.classList.remove('hidden');
+          btn.innerText = "Entrar";
+          errorEl.classList.add('hidden');
+        } catch (e) {
+          errorEl.innerText = e.message;
+          errorEl.classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+        }
+      } else {
+        // Passo 2: Login real
+        const password = document.getElementById('login-password').value;
+        try {
+          btn.disabled = true;
+          btn.innerText = "Autenticando...";
+          await signInWithEmailAndPassword(auth, email, password);
+        } catch (e) {
+          errorEl.innerText = "Senha incorreta ou erro de conexão.";
+          errorEl.classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+          btn.innerText = "Entrar";
+        }
+      }
+    };
+
+    window.logout = () => signOut(auth);
+
+    // Monitorar estado de login
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        window.currentUser = user;
+        // Carregar dados do perfil
+        const userDoc = await getDoc(doc(db, "users", user.email.toLowerCase()));
+        window.userData = userDoc.exists() ? userDoc.data() : { nome: user.email.split('@')[0], role: 'Usuário' };
+        
+        if (user.email === 'rodrigo@nigri.com') {
+          window.userData.role = 'Master';
+          document.getElementById('master-menu').classList.remove('hidden');
+        }
+
+        document.getElementById('user-name').innerText = window.userData.nome;
+        document.getElementById('user-role').innerText = window.userData.role;
+        document.getElementById('user-avatar').innerText = window.userData.nome.substring(0,2).toUpperCase();
+        
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app').classList.remove('hidden');
+        showView('meu-dia');
+        initRealtimeListeners();
+      } else {
+        document.getElementById('app').classList.add('hidden');
+        document.getElementById('login-screen').classList.remove('hidden');
+      }
+    });
+
+    // ─── NAVEGAÇÃO E VIEWS ───
+    const views = {
+      'meu-dia': { title: 'Meu Dia', sub: 'Tarefas prioritárias para hoje', icon: 'fa-sun' },
+      'visao-geral': { title: 'Visão Geral', sub: 'Todas as tarefas do sistema', icon: 'fa-table-list' },
+      'dashboard': { title: 'Dashboard', sub: 'Indicadores de desempenho', icon: 'fa-chart-pie' },
+      'cad-tarefas': { title: 'Gestão de Tarefas', sub: 'Cadastrar e editar tarefas', icon: 'fa-list-check' },
+      'cad-usuarios': { title: 'Usuários', sub: 'Controle de acesso', icon: 'fa-users' },
+      'cad-empresas': { title: 'Empresas', sub: 'Clientes e parceiros', icon: 'fa-building' },
+      'cad-categorias': { title: 'Categorias', sub: 'Classificação de atividades', icon: 'fa-tags' },
+      'configuracoes': { title: 'Configurações', sub: 'Ajustes do sistema', icon: 'fa-gear' }
+    };
+
+    window.showView = (viewId) => {
+      const view = views[viewId];
+      document.getElementById('view-title').innerText = view.title;
+      document.getElementById('view-subtitle').innerText = view.sub;
+      document.getElementById('view-icon').className = `fa-solid ${view.icon} text-slate-400 text-xl`;
+      
+      // Update sidebar active state
+      document.querySelectorAll('.sidebar-item').forEach(el => {
+        el.classList.remove('active');
+        if (el.getAttribute('onclick')?.includes(viewId)) el.classList.add('active');
+      });
+
+      renderView(viewId);
+      
+      // Atualizar filtros de topo se necessário
+      const topFilters = document.getElementById('top-filters');
+      if (viewId === 'meu-dia' || viewId === 'visao-geral' || viewId === 'cad-tarefas') {
+        topFilters.classList.remove('hidden');
+        topFilters.innerHTML = `<button onclick="openTaskModal()" class="btn-primary text-sm flex items-center gap-2">
+          <i class="fa-solid fa-plus"></i> Nova Tarefa
+        </button>`;
+      } else {
+        topFilters.classList.add('hidden');
+      }
+    };
+
+    window.openTaskModal = async (taskId = null) => {
+      window.currentEditingId = taskId;
+      const title = document.getElementById('modal-task-title');
+      const btn = document.getElementById('btn-save-task');
+      
+      // Reset form
+      const fields = ['task-desc', 'task-company', 'task-category', 'task-resp', 'task-deadline', 'task-priority', 'task-period'];
+      fields.forEach(f => document.getElementById(f).value = '');
+      document.getElementById('task-urgent').checked = false;
+      document.getElementById('task-myday').checked = false;
+      document.getElementById('task-priority').value = 'Média';
+      document.getElementById('task-period').value = 'Única';
+
+      // Popular Selects
+      await populateSelects();
+
+      if (taskId) {
+        title.innerText = 'Editar Tarefa';
+        btn.innerText = 'Atualizar Tarefa';
+        const t = window.allTasks.find(x => x.id === taskId);
+        if (t) {
+          document.getElementById('task-desc').value = t.titulo;
+          document.getElementById('task-company').value = t.empresa;
+          await updateCategoriesByCompany(t.categoria);
+          document.getElementById('task-resp').value = t.responsavel_email;
+          document.getElementById('task-deadline').value = t.prazo;
+          document.getElementById('task-priority').value = t.prioridade;
+          document.getElementById('task-period').value = t.periodicidade;
+          document.getElementById('task-urgent').checked = t.urgente;
+          document.getElementById('task-myday').checked = t.meuDia;
+        }
+      } else {
+        title.innerText = 'Nova Tarefa';
+        btn.innerText = 'Salvar Tarefa';
+        document.getElementById('task-deadline').value = new Date().toISOString().split('T')[0];
+      }
+
+      openModal('modal-task');
+    };
+
+    async function populateSelects() {
+      // Empresas
+      const companiesSnap = await onSnapshot(window.collections.companies, (snap) => {
+        const sel = document.getElementById('task-company');
+        const currentVal = sel.value;
+        sel.innerHTML = '<option value="">Selecione...</option>';
+        snap.forEach(doc => {
+          sel.innerHTML += `<option value="${doc.data().nome}">${doc.data().nome}</option>`;
+        });
+        if (currentVal) sel.value = currentVal;
+      });
+
+      // Usuários
+      const usersSnap = await onSnapshot(window.collections.users, (snap) => {
+        const sel = document.getElementById('task-resp');
+        const currentVal = sel.value;
+        sel.innerHTML = '<option value="">Selecione...</option>';
+        snap.forEach(doc => {
+          sel.innerHTML += `<option value="${doc.data().email}">${doc.data().nome}</option>`;
+        });
+        if (currentVal) sel.value = currentVal;
+      });
+    }
+
+    window.updateCategoriesByCompany = async (selectedCat = null) => {
+      const company = document.getElementById('task-company').value;
+      const sel = document.getElementById('task-category');
+      if (!company) {
+        sel.innerHTML = '<option value="">Selecione a Empresa primeiro...</option>';
+        return;
+      }
+      
+      // No Firebase, vamos buscar categorias onde empresa == selecionada
+      // Para este MVP, vamos buscar todas e filtrar localmente ou assumir que categorias têm o campo empresa
+      const q = query(window.collections.categories, where("empresa", "==", company));
+      onSnapshot(q, (snap) => {
+        sel.innerHTML = '<option value="">Selecione...</option>';
+        snap.forEach(doc => {
+          sel.innerHTML += `<option value="${doc.data().nome}">${doc.data().nome}</option>`;
+        });
+        if (selectedCat) sel.value = selectedCat;
+      });
+    };
+
+    window.saveTask = async () => {
+      const btn = document.getElementById('btn-save-task');
+      const data = {
+        titulo: document.getElementById('task-desc').value,
+        empresa: document.getElementById('task-company').value,
+        categoria: document.getElementById('task-category').value,
+        responsavel_email: document.getElementById('task-resp').value,
+        prazo: document.getElementById('task-deadline').value,
+        prioridade: document.getElementById('task-priority').value,
+        periodicidade: document.getElementById('task-period').value,
+        urgente: document.getElementById('task-urgent').checked,
+        meuDia: document.getElementById('task-myday').checked,
+        updatedAt: serverTimestamp()
+      };
+
+      if (!data.titulo || !data.empresa || !data.responsavel_email) {
+        toast('Preencha os campos obrigatórios!', 'warning');
+        return;
+      }
+
+      if (data.urgente) data.meuDia = true;
+
+      try {
+        btn.disabled = true;
+        if (window.currentEditingId) {
+          const oldTask = window.allTasks.find(t => t.id === window.currentEditingId);
+          const newStatus = document.getElementById('task-status')?.value || oldTask.status;
+          data.status = newStatus;
+
+          // Lógica de Periodicidade
+          if (newStatus === 'Concluída' && oldTask.status !== 'Concluída' && data.periodicidade !== 'Única') {
+            await handleRecurrence(data);
+          }
+
+          await updateDoc(doc(db, "tasks", window.currentEditingId), data);
+          toast('Tarefa atualizada!', 'success');
+        } else {
+          data.status = 'Não Iniciada';
+          data.createdAt = serverTimestamp();
+          data.criadoPor = window.currentUser.email;
+          await addDoc(window.collections.tasks, data);
+          toast('Tarefa criada com sucesso!', 'success');
+        }
+        closeModal('modal-task');
+      } catch (e) {
+        toast('Erro ao salvar: ' + e.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    async function handleRecurrence(task) {
+      const nextDate = new Date(task.prazo);
+      if (task.periodicidade === 'Diária') nextDate.setDate(nextDate.getDate() + 1);
+      else if (task.periodicidade === 'Semanal') nextDate.setDate(nextDate.getDate() + 7);
+      else if (task.periodicidade === 'Mensal') nextDate.setMonth(nextDate.getMonth() + 1);
+
+      const newTask = {
+        ...task,
+        status: 'Não Iniciada',
+        prazo: nextDate.toISOString().split('T')[0],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        meuDia: false,
+        urgente: false
+      };
+      
+      await addDoc(window.collections.tasks, newTask);
+      toast('Nova tarefa recorrente gerada!', 'info');
+    }
+
+    function renderDashboard() {
+      const container = document.getElementById('view-container');
+      container.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div class="card p-6">
+            <h3 class="font-bold text-slate-700 mb-4">Tarefas por Status</h3>
+            <canvas id="chart-status"></canvas>
+          </div>
+          <div class="card p-6">
+            <h3 class="font-bold text-slate-700 mb-4">Tarefas por Empresa</h3>
+            <canvas id="chart-company"></canvas>
+          </div>
+        </div>
+      `;
+
+      const stats = {
+        'Não Iniciada': 0, 'Em Andamento': 0, 'Concluída': 0, 'Pausada': 0
+      };
+      const companyStats = {};
+
+      window.allTasks.forEach(t => {
+        stats[t.status] = (stats[t.status] || 0) + 1;
+        companyStats[t.empresa] = (companyStats[t.empresa] || 0) + 1;
+      });
+
+      new Chart(document.getElementById('chart-status'), {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(stats),
+          datasets: [{
+            data: Object.values(stats),
+            backgroundColor: ['#f1f5f9', '#3b82f6', '#22c55e', '#f59e0b']
+          }]
+        }
+      });
+
+      new Chart(document.getElementById('chart-company'), {
+        type: 'bar',
+        data: {
+          labels: Object.keys(companyStats),
+          datasets: [{
+            label: 'Tarefas',
+            data: Object.values(companyStats),
+            backgroundColor: '#6366f1'
+          }]
+        }
+      });
+    }
+
+    // ─── LISTENERS EM TEMPO REAL ───
+    function initRealtimeListeners() {
+      // Listener de Tarefas
+      let q;
+      if (window.userData.role === 'Master') {
+        q = query(window.collections.tasks, orderBy("createdAt", "desc"));
+      } else {
+        q = query(window.collections.tasks, where("responsavel_email", "==", window.currentUser.email), orderBy("createdAt", "desc"));
+      }
+
+      onSnapshot(q, (snapshot) => {
+        const tasks = [];
+        snapshot.forEach(doc => tasks.push({ id: doc.id, ...doc.data() }));
+        window.allTasks = tasks;
+        updateBadges();
+        // Se a view atual for de tarefas, re-renderiza
+        const currentView = document.querySelector('.sidebar-item.active')?.getAttribute('onclick').match(/'([^']+)'/)[1];
+        if (['meu-dia', 'visao-geral', 'cad-tarefas', 'dashboard'].includes(currentView)) {
+          renderView(currentView);
+        }
+      });
+    }
+
+    function updateBadges() {
+      const today = new Date().toISOString().split('T')[0];
+      const myDayCount = window.allTasks.filter(t => t.meuDia || t.urgente || t.prazo === today).length;
+      const badge = document.getElementById('badge-meu-dia');
+      if (myDayCount > 0) {
+        badge.innerText = myDayCount;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    // ─── RENDERIZAÇÃO DE VIEWS (MOCK) ───
+    function renderView(viewId) {
+      const container = document.getElementById('view-container');
+      
+      if (viewId === 'meu-dia') {
+        const today = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+        container.innerHTML = `
+          <div class="mb-8">
+            <h2 class="text-2xl font-bold text-slate-800">Bom dia, ${window.userData.nome.split(' ')[0]}!</h2>
+            <p class="text-slate-500">${today}</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="card p-6 bg-gradient-to-br from-blue-500 to-blue-600 text-white border-none">
+              <p class="text-blue-100 text-xs font-bold uppercase tracking-wider">Total Hoje</p>
+              <h3 class="text-4xl font-bold mt-1">${window.allTasks?.filter(t => t.meuDia).length || 0}</h3>
+            </div>
+            <div class="card p-6 bg-white">
+              <p class="text-slate-400 text-xs font-bold uppercase tracking-wider">Urgentes</p>
+              <h3 class="text-4xl font-bold mt-1 text-red-500">${window.allTasks?.filter(t => t.urgente).length || 0}</h3>
+            </div>
+            <div class="card p-6 bg-white">
+              <p class="text-slate-400 text-xs font-bold uppercase tracking-wider">Concluídas</p>
+              <h3 class="text-4xl font-bold mt-1 text-green-500">${window.allTasks?.filter(t => t.status === 'Concluída').length || 0}</h3>
+            </div>
+          </div>
+          <div class="card overflow-hidden">
+            <table class="w-full text-left">
+              <thead class="bg-slate-50 border-b border-slate-200">
+                <tr>
+                  <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Tarefa</th>
+                  <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Empresa</th>
+                  <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Status</th>
+                  <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tasks-table-body">
+                ${(window.allTasks || []).filter(t => t.meuDia || t.urgente).map(t => `
+                  <tr class="border-b border-slate-100 hover:bg-slate-50 transition-colors ${t.urgente ? 'urgent-task' : ''}">
+                    <td class="px-6 py-4">
+                      <p class="font-semibold text-slate-700">${t.titulo}</p>
+                      <p class="text-xs text-slate-400">${t.categoria}</p>
+                    </td>
+                    <td class="px-6 py-4 text-sm text-slate-600">${t.empresa}</td>
+                    <td class="px-6 py-4">
+                      <span class="status-badge ${getStatusClass(t.status)}">${t.status}</span>
+                    </td>
+                    <td class="px-6 py-4 text-right">
+                      <button class="text-slate-400 hover:text-blue-600 p-2"><i class="fa-solid fa-eye"></i></button>
+                      <button class="text-slate-400 hover:text-blue-600 p-2"><i class="fa-solid fa-pen"></i></button>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4" class="px-6 py-12 text-center text-slate-400">Nenhuma tarefa para hoje.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } else if (viewId === 'cad-usuarios') {
+        renderGenericCrud(viewId, 'Usuários', ['Nome', 'Email', 'Role'], ['nome', 'email', 'role']);
+      } else if (viewId === 'cad-empresas') {
+        renderGenericCrud(viewId, 'Empresas', ['Nome', 'CNPJ'], ['nome', 'cnpj']);
+      } else if (viewId === 'cad-categorias') {
+        renderGenericCrud(viewId, 'Categorias', ['Nome', 'Empresa'], ['nome', 'empresa']);
+      } else if (viewId === 'dashboard') {
+        renderDashboard();
+      } else {
+        container.innerHTML = `<div class="flex flex-col items-center justify-center py-20 text-slate-400">
+          <i class="fa-solid fa-screwdriver-wrench text-4xl mb-4"></i>
+          <p>Módulo <b>${viewId}</b> em desenvolvimento...</p>
+        </div>`;
+      }
+    }
+
+    async function renderGenericCrud(viewId, title, headers, fields) {
+      const container = document.getElementById('view-container');
+      const collName = viewId.split('-')[1]; // usuarios, empresas, categorias
+      const collectionRef = window.collections[collName];
+      
+      container.innerHTML = `
+        <div class="flex justify-between items-center mb-6">
+          <h2 class="text-xl font-bold text-slate-800">${title}</h2>
+          <button onclick="openGenericModal('${collName}')" class="btn-primary text-sm flex items-center gap-2">
+            <i class="fa-solid fa-plus"></i> Novo Registro
+          </button>
+        </div>
+        <div class="card overflow-hidden">
+          <table class="w-full text-left">
+            <thead class="bg-slate-50 border-b border-slate-200">
+              <tr>
+                ${headers.map(h => `<th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">${h}</th>`).join('')}
+                <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="${collName}-table-body">
+              <tr><td colspan="${headers.length + 1}" class="px-6 py-8 text-center text-slate-400">Carregando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      // Listener em tempo real para esta coleção
+      onSnapshot(collectionRef, (snap) => {
+        const tbody = document.getElementById(`${collName}-table-body`);
+        let html = '';
+        snap.forEach(doc => {
+          const data = doc.data();
+          html += `<tr class="border-b border-slate-100 hover:bg-slate-50">
+            ${fields.map(f => `<td class="px-6 py-4 text-sm text-slate-600">${data[f] || '-'}</td>`).join('')}
+            <td class="px-6 py-4 text-right">
+              <button onclick="deleteDoc(doc(db, '${collName}', '${doc.id}'))" class="text-red-400 hover:text-red-600 p-2"><i class="fa-solid fa-trash"></i></button>
+            </td>
+          </tr>`;
+        });
+        tbody.innerHTML = html || `<tr><td colspan="${headers.length + 1}" class="px-6 py-8 text-center text-slate-400">Nenhum registro encontrado.</td></tr>`;
+      });
+    }
+
+    window.openGenericModal = (coll) => {
+      const name = prompt(`Nome do novo registro (${coll}):`);
+      if (!name) return;
+      
+      const data = { nome: name, createdAt: serverTimestamp() };
+      if (coll === 'usuarios') {
+        data.email = prompt("Email:");
+        data.role = 'Usuário';
+      } else if (coll === 'empresas') {
+        data.cnpj = prompt("CNPJ:");
+      } else if (coll === 'categorias') {
+        data.empresa = prompt("Empresa vinculada:");
+      }
+      
+      addDoc(window.collections[coll], data).then(() => toast('Criado com sucesso!', 'success'));
+    };
+
+    function getStatusClass(status) {
+      switch(status) {
+        case 'Concluída': return 'bg-green-100 text-green-700';
+        case 'Em Andamento': return 'bg-blue-100 text-blue-700';
+        case 'Pausada': return 'bg-amber-100 text-amber-700';
+        default: return 'bg-slate-100 text-slate-700';
+      }
+    }
+
+    // Utilitário Toast
+    window.toast = (msg, type = 'info') => {
+      const el = document.getElementById('toast');
+      const icon = document.getElementById('toast-icon');
+      const colors = {
+        info: 'bg-blue-600',
+        success: 'bg-green-600',
+        error: 'bg-red-600',
+        warning: 'bg-amber-500'
+      };
+      const icons = {
+        info: 'fa-circle-info',
+        success: 'fa-circle-check',
+        error: 'fa-circle-exclamation',
+        warning: 'fa-triangle-exclamation'
+      };
+      
+      el.className = `fixed bottom-8 right-8 flex items-center gap-3 px-6 py-3 rounded-xl shadow-2xl text-white font-medium z-[10000] transition-all duration-300 ${colors[type]}`;
+      icon.className = `fa-solid ${icons[type]}`;
+      document.getElementById('toast-msg').innerText = msg;
+      
+      el.classList.remove('translate-y-20', 'opacity-0');
+      setTimeout(() => {
+        el.classList.add('translate-y-20', 'opacity-0');
+      }, 3000);
+    };
+
+  </script>
+</body>
+</html>
